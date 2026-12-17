@@ -1,0 +1,6 @@
+
+# Never upload thousands of installed package files to GitHub
+node_modules/
+
+# NEVER upload secret passwords and database links to GitHub!
+.env
