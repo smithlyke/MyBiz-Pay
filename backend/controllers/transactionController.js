@@ -1,6 +1,8 @@
 const Transaction = require("../models/Transaction");
 const Customer = require("../models/Customer");
 const Membership = require("../models/Membership");
+const Product = require("../models/Product");
+
 
 //     Verify that the logged-in user belongs to this business
 const verifyBusinessAccess = async (userId, businessId) => {
@@ -11,7 +13,7 @@ const verifyBusinessAccess = async (userId, businessId) => {
 const recordSale = async (req, res) => {
     try {
         const { businessId } = req.params;
-        const { customerId, description, totalAmount, amountPaid, paymentMethod } = req.body;
+        const { customerId, productId, quantity, description, totalAmount, amountPaid, paymentMethod } = req.body;
         
         //  Security Check
         const membership = await verifyBusinessAccess(req.user._id, businessId);
@@ -37,13 +39,34 @@ const recordSale = async (req, res) => {
                 message: "Please select a customer when recording a credit or partial-payment sale"
             });
         }
+
+        let finalDescription = description;
+        const qty = Number(quantity || 1);
+
+        if (productId) {
+            const product = await Product.findOne({ _id: productId, business: businessId });
+             if (!product) {
+            return res.status(404).json({ message: "Selected product not found" });
+        }
+        
+        if (product.stockQuantity < qty) {
+            return res.status(400).json({
+                message: `Insufficient stock for "${product.name}" (Only ${product.stockQuantity})`
+            });
+        }
+        product.stockQuantity -= qty;
+        await product.save();
+        finalDescription = `${qty}x ${product.name}${description ? ` -${description}` : ""}`;
+        }
+       
+        
         // Create the transaction record
         const transaction = await Transaction.create({
             business: businessId,
             customer: customerId || null,
             recordedBy: req.user._id,
             type: "sale",
-            description,
+            description: finalDescription,
             totalAmount: total,
             amountPaid: paid,
             creditAmount,

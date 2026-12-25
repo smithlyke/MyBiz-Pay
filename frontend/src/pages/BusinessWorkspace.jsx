@@ -26,6 +26,8 @@ const BusinessWorkSpace = () => {
   //  Record Sale form state
   const [saleForm, setSaleForm] = useState({
     customerId: "",
+    productId: "",
+    quantity: "1",
     description: "",
     totalAmount: "",
     amountPaid: "",
@@ -42,6 +44,18 @@ const BusinessWorkSpace = () => {
   });
   const [recordingPayment, setRecordingPayment] = useState(false);
 
+  // 4. Inventory / Products state
+  const [products, setProducts] = useState([]);
+  const [productForm, setProductForm] = useState({
+    name: "",
+    category: "",
+    costPrice: "",
+    sellingPrice: "",
+    stockQuantity: "",
+    lowStockThreshold: "5"
+  });
+  const [addingProduct, setAddingProduct] = useState(false);
+
   const [message, setMessage] = useState("");
   const [err, setErr] = useState("");
 
@@ -50,6 +64,9 @@ const BusinessWorkSpace = () => {
     try {
 
       // 1. Get user's memberships to find this specific business's name & PB-XXXXXX code
+      const prodRes = await api.get(`/products/business/${businessId}`);
+      setProducts(prodRes.data.products);
+
       const bizRes = await api.get("/businesses/my-businesses");
       const currentMembership = bizRes.data.memberships.find(
         (m) => m.business?._id === businessId
@@ -129,6 +146,61 @@ const BusinessWorkSpace = () => {
       setErr(err.response?.data.message || "Could not record sale");
     } finally {
       setRecordingSale(false);
+    }
+  };
+
+  // Auto-fill price when picking a product in the Record Sale form
+  const handleSelectProduct = (e) => {
+    const selectedId = e.target.value;
+    const found = products.find((p) => p._id === selectedId);
+    if (found) {
+      const qty = Number((saleForm.quantity || 1));
+      setSaleForm({
+        ...saleForm,
+        productId: selectedId,
+        description: found.name,
+        totalAmount: String(found.sellingPrice * qty)
+      });
+    } else {
+      setSaleForm({ ...saleForm, productId: "", description: "", totalAmount: "" });
+    }
+  };
+
+  const handleAddProduct = async (e) => {
+    e.preventDefault();
+    setErr("");
+    setMessage("");
+    setAddingProduct(true);
+    try {
+      const res = await api.post(`/prducts/business/${businessId}`, productForm);
+      setMessage(res.data.message);
+      setProductForm({
+        name: "",
+        category: "General",
+        costPrice: "",
+        sellingPrice: "",
+        stockQuantity: "",
+        lowStockThreshold: "5"
+      });
+      fetchWorkSpaceData(search);
+    } catch (err) {
+      setErr(err.response?.data?.message || "Could not add product");
+    } finally {
+      setAddingProduct(false);
+    }
+  };
+
+  handleRestock = async (productId) => {
+    const qty = prompt("How many units are you adding to stock?");
+    if (!qty || Number(qty) <= 0) return;
+    try {
+      const res = await api.patch(`/products/business/${businessId}/${productId}/restock`, {
+        quantityToAdd: Number(qty)
+      });
+      setMessage(res.data.message);
+      fetchWorkSpaceData(search);
+    } catch (err) {
+      setErr(err.response?.data?.message || "Could not restock product");
     }
   };
 
@@ -216,6 +288,25 @@ const BusinessWorkSpace = () => {
                   ))}
                 </select>
               </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Select Product from Inventory (Optional)
+                </label>
+                <select
+                  value={saleForm.productId}
+                  onChange={handleSelectProduct}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="">-- Custom / Unlisted Item --</option>
+                  {products.map((p) => (
+                    <option key={p._id} value={p._id} disabled={p.stockQuantity === 0}>
+                      {p.name} — ₦{p.sellingPrice.toLocaleString()} ({p.stockQuantity} in stock)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
 
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Items / Description *</label>
@@ -382,8 +473,8 @@ const BusinessWorkSpace = () => {
                       <td className="py-3 px-4">
                         <span
                           className={`text-xs font-medium px-2 py-0.5 rounded-full capitalize ${tx.type === "payment"
-                              ? "bg-blue-50 text-blue-700 border border-blue-200"
-                              : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            ? "bg-blue-50 text-blue-700 border border-blue-200"
+                            : "bg-emerald-50 text-emerald-700 border border-emerald-200"
                             }`}
                         >
                           {tx.type}
@@ -407,6 +498,106 @@ const BusinessWorkSpace = () => {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+
+        </section>
+        {/*  Inventory & Stock Management */}
+        <section className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-6">
+          <div>
+            <h2 className="text-lg font-bold text-slate-800 mb-1">Inventory & Stock</h2>
+            <p className="text-sm text-slate-500 mb-4">
+              Add products to track stock levels and auto-deduct quantities during sales.
+            </p>
+
+            <form onSubmit={handleAddProduct} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
+              <input
+                type="text"
+                placeholder="Product Name"
+                value={productForm.name}
+                onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
+                required
+                className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
+              />
+              <input
+                type="number"
+                min="0"
+                placeholder="Cost Price (₦)"
+                value={productForm.costPrice}
+                onChange={(e) => setProductForm({ ...productForm, costPrice: e.target.value })}
+                className="px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono"
+              />
+              <input
+                type="number"
+                min="0"
+                placeholder="Selling Price (₦) *"
+                value={productForm.sellingPrice({ ...productForm, costPrice: e.target.value })}
+                className="px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono"
+              />
+              <input
+                type="number"
+                min="0"
+                placeholder="Opening Stock"
+                value={productForm.stockQuantity}
+                onChange={(e) => setProductForm({ ...productForm, stockQuantity: e.target.value })}
+                className="px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono"
+              />
+              <button
+                type="submit"
+                disabled={addingProduct}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2 px-4 rounded-lg text-sm transition disabled:opacity-50"
+              >
+                {addingProduct ? "Saving..." : "+ Add Product"}
+              </button>
+            </form>
+          </div>
+
+          {products.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                    <th className="py-3 px-4">Product</th>
+                    <th className="py-3 px-4 text-right">Cost (₦)</th>
+                    <th className="py-3 px-4 text-right">Price (₦)</th>
+                    <th className="py-3 px-4 text-center">In Stock</th>
+                    <th className="py-3 px-4 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {products.map((prod) => (
+                    <tr key={prod._id} className="hover:bg-slate-50">
+                      <td className="py-3 px-4 font-medium text-slate-800">{prod.name}</td>
+                      <td className="py-3 px-4 text-right font-mono text-slate-500">
+                        ₦{prod.costPrice.toLocaleString()}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-semibold text-slate-800">
+                        ₦{prod.sellingPrice.toLocaleString()}
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <span
+                          className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${prod.stockQuantity <= prod.lowStockThreshold
+                            ? "bg-red-50 text-red-700 border border-red-200"
+                            : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            }`}
+                        >
+                          {prod.stockQuantity} {prod.stockQuantity <= prod.lowStockThreshold ? "(Low)" : ""}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleRestock(prod._id)}
+                          className="text-xs font-semibold text-emerald-600 hover:underline"
+                        >
+                          + Restock
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
             </div>
           )}
 

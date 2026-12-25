@@ -9,6 +9,8 @@ const authRoutes = require("./routes/authRoutes");
 const businessRoutes = require("./routes/businessRoutes");
 const customerRoutes = require("./routes/customerRoutes");
 const transactionRoutes = require("./routes/transactionRoutes");
+const productRoutes = require("./routes/productRoutes");
+
 
 const app = express();
 
@@ -44,6 +46,8 @@ app.use("/api/auth", authRoutes);
 app.use("/api/businesses", businessRoutes);
 app.use("/api/customers", customerRoutes);
 app.use("/api/transactions", transactionRoutes);
+app.use("/api/products", productRoutes);
+
 
 
 module.exports = app;
