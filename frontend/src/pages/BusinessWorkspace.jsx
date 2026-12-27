@@ -59,6 +59,13 @@ const BusinessWorkSpace = () => {
   const [message, setMessage] = useState("");
   const [err, setErr] = useState("");
 
+  // Derived sale values for live validation & debt spillover feedback
+  const selectedSaleCustomer = customers.find((c) => c._id === saleForm.customerId) || null;
+  const customerPreviousDebt = selectedSaleCustomer ? Number(selectedSaleCustomer.balanceOwed || 0) : 0;
+  const saleTotalNum = Number(saleForm.totalAmount || 0);
+  const salePaidNum = Number(saleForm.amountPaid || 0);
+  const maxSalePayable = selectedSaleCustomer ? saleTotalNum + customerPreviousDebt : saleTotalNum;
+
   //   fetch this business info, customers and recent transactions
   const fetchWorkSpaceData = async (searchTerm = "") => {
     try {
@@ -85,7 +92,6 @@ const BusinessWorkSpace = () => {
       //3. Get recent transactions for this business
       const txRes = await api.get(`/transactions/business/${businessId}`);
       setTransactions(txRes.data.transactions);
-
     } catch (err) {
       console.error("error loading Workspace:", err);
     } finally {
@@ -131,12 +137,37 @@ const BusinessWorkSpace = () => {
     setMessage("");
     setRecordingSale(true);
 
+    if (saleTotalNum <= 0 || salePaidNum < 0) {
+      setErr("Please enter valid sale and payment amounts.");
+      return;
+    }
+
+    //  Walk-in customer rule: must pay exact total amount
+    if (!selectedSaleCustomer && salePaidNum !== saleTotalNum) {
+      setErr(
+        "Walk-in customers must pay the exact total amount. Add or select a registered customer to allow credit."
+      );
+      return;
+    }
+
+    //  Registered customer rule: cannot pay more than current sale + existing debt
+    if (selectedSaleCustomer && salePaidNum > maxSalePayable) {
+      setErr(
+        `Amount paid cannot exceed total payable balance (₦${maxSalePayable.toLocaleString()}).`
+      );
+      return;
+    }
+
+    setRecordingSale(true);
+
     try {
       const res = await api.post(`/transactions/business/${businessId}/sale`, saleForm);
       setMessage(res.data.message);
       setSaleForm({
         customerId: "",
+        productId: "",
         description: "",
+        quantity: "1",
         totalAmount: "",
         amountPaid: "",
         paymentMethod: "cash"
@@ -172,7 +203,7 @@ const BusinessWorkSpace = () => {
     setMessage("");
     setAddingProduct(true);
     try {
-      const res = await api.post(`/prducts/business/${businessId}`, productForm);
+      const res = await api.post(`/products/business/${businessId}`, productForm);
       setMessage(res.data.message);
       setProductForm({
         name: "",
@@ -190,7 +221,7 @@ const BusinessWorkSpace = () => {
     }
   };
 
-  handleRestock = async (productId) => {
+  const handleRestock = async (productId) => {
     const qty = prompt("How many units are you adding to stock?");
     if (!qty || Number(qty) <= 0) return;
     try {
@@ -284,7 +315,7 @@ const BusinessWorkSpace = () => {
                   {customers.map((c) => (
                     <option key={c._id} value={c._id}>
                       {c.fullName} {c.phone ? `(${c.phone})` : ""}
-                    </option>
+                      {Number(c.balanceOwed || 0) > 0 ? `— Owes: ₦${Number(c.balanceOwed).toLocaleString()}` : ""}                    </option>
                   ))}
                 </select>
               </div>
@@ -346,7 +377,6 @@ const BusinessWorkSpace = () => {
                   />
                 </div>
               </div>
-
 
 
               <div>
@@ -531,7 +561,8 @@ const BusinessWorkSpace = () => {
                 type="number"
                 min="0"
                 placeholder="Selling Price (₦) *"
-                value={productForm.sellingPrice({ ...productForm, costPrice: e.target.value })}
+                value={productForm.sellingPrice}
+                onChange={(e) => setProductForm({ ...productForm, sellingPrice: e.target.value })}
                 className="px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono"
               />
               <input

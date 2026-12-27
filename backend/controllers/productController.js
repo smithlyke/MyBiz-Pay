@@ -71,7 +71,7 @@ const restockProduct = async (req, res) => {
     const membership = await verifyBusinessAccess(req.user._id, businessId);
     if (!membership) {
       return res.status(403).json({ message: "You do not have access to this business" });
-    }
+    };
 
     const qty = Number(quantityToAdd);
     if (!qty || qty <= 0) {

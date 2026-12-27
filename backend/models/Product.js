@@ -9,7 +9,7 @@ const productSchema = new mongoose.Schema(
             required: true
         },
 
-        Name: {
+        name: {
             type: String,
             required: true,
             trim: true
@@ -17,7 +17,7 @@ const productSchema = new mongoose.Schema(
         
         category: {
             type: String,
-            required: true,
+            required: "General",
             trim: true
         },
 
@@ -51,4 +51,4 @@ const productSchema = new mongoose.Schema(
 //prevent duplicate product names inside the same business
 productSchema.index({ business: 1, name: 1 }, { unique: true });
 
-module.exports = mongoose.model("product", productSchema);
+module.exports = mongoose.model("Product", productSchema);

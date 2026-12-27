@@ -6,7 +6,7 @@ const Product = require("../models/Product");
 
 //     Verify that the logged-in user belongs to this business
 const verifyBusinessAccess = async (userId, businessId) => {
-    return await Membership.findOne({ user: userId, business: businessId});
+    return await Membership.findOne({ user: userId, business: businessId });
 };
 
 // 1.     RECORD A NEW SALE (Cash, Partial Credit, or Full Credit)
@@ -14,106 +14,144 @@ const recordSale = async (req, res) => {
     try {
         const { businessId } = req.params;
         const { customerId, productId, quantity, description, totalAmount, amountPaid, paymentMethod } = req.body;
-        
+
         //  Security Check
         const membership = await verifyBusinessAccess(req.user._id, businessId);
         if (!membership) {
-            return res.status(403).json({message: "You do not have access to this business"});
+            return res.status(403).json({ message: "You do not have access to this business" });
         }
+
         if (!description || totalAmount === undefined || Number(totalAmount) <= 0) {
-            return res.status(400).json({message: "Description and a valid total amount are required"});
+            return res.status(400).json({ message: "Description and a valid total amount are required" });
         }
 
         const total = Number(totalAmount);
         const paid = Number(amountPaid || 0);
 
-        if ( paid < 0 || paid > total) {
-            return res.status(400).json({message: "Amount paid cannot be negative or exceed total amount" });
+        if (isNaN(total) || isNaN(paid) || paid < 0) {
+            return res.status(400).json({ message: "Amount paid cannot be negative" });
         }
 
-        const creditAmount = total - paid;
+        // Look up registered customer if customerId is provided
+        let customer = null;
+        if (customerId) {
+            customer = await Customer.findOne({ _id: customerId, business: businessId });
+            if (!customer) {
+                return res.status(404).json({ message: "Selected customer not found in this business" });
+            }
+        }
 
-        //   If theere is unpaid credit, a specific customer Must be selected!
-        if (creditAmount > 0 && !customerId) {
+        // Rule 1: Walk-in (unregistered) customers must pay the exact total amount (no credit, no overpayment)
+        if (!customer && paid !== total) {
             return res.status(400).json({
-                message: "Please select a customer when recording a credit or partial-payment sale"
+                message: "Walk-in customers must pay the exact total amount. Please select or register the customer for credit or debt payments."
             });
         }
 
+        // Rule 2: Registered customers can pay up to current sale + their existing debt
+        const previousDebt = customer ? Number(customer.balanceOwed || 0) : 0;
+        const maxPayable = total + previousDebt;
+
+        if (customer && paid > maxPayable) {
+            return res.status(400).json({
+                message: `Amount paid (₦${paid.toLocaleString()}) exceeds total payable balance (₦${maxPayable.toLocaleString()})`
+            });
+        }
+
+        // Split payment between current sale and past debt spillover
+        const paidTowardSale = Math.min(paid, total);
+        const creditAmount = Math.max(0, total - paid);
+        const debtRepayment = Math.max(0, paid - total);
+
+        // Validate and deduct product stock ONLY after payment checks pass
         let finalDescription = description;
         const qty = Number(quantity || 1);
 
         if (productId) {
             const product = await Product.findOne({ _id: productId, business: businessId });
-             if (!product) {
-            return res.status(404).json({ message: "Selected product not found" });
+            if (!product) {
+                return res.status(404).json({ message: "Selected product not found" });
+            }
+            if (product.stockQuantity < qty) {
+                return res.status(400).json({
+                    message: `Insufficient stock for "${product.name}" (Only ${product.stockQuantity})`
+                });
+            }
+            product.stockQuantity -= qty;
+            await product.save();
+            finalDescription = `${qty}x ${product.name}${description ? ` - ${description}` : ""}`;
         }
-        
-        if (product.stockQuantity < qty) {
-            return res.status(400).json({
-                message: `Insufficient stock for "${product.name}" (Only ${product.stockQuantity})`
-            });
-        }
-        product.stockQuantity -= qty;
-        await product.save();
-        finalDescription = `${qty}x ${product.name}${description ? ` -${description}` : ""}`;
-        }
-       
-        
-        // Create the transaction record
+
+        // Create the sale transaction record
         const transaction = await Transaction.create({
             business: businessId,
-            customer: customerId || null,
+            customer: customer ? customer._id : null,
             recordedBy: req.user._id,
             type: "sale",
             description: finalDescription,
             totalAmount: total,
-            amountPaid: paid,
+            amountPaid: paidTowardSale,
             creditAmount,
             paymentMethod: paymentMethod || (creditAmount > 0 ? "credit" : "cash")
         });
 
-            //     If a customer was selected, update their running Naira totals
-            if (customerId) {
-                const customer = await Customer.findOne({ _id: customerId, business: businessId });
-                if (customer) {
-                    customer.totalPurchases += total;
-                    customer.totalPaid += paid;
-                    customer.balanceOwed += creditAmount;
-                    await customer.save();
-                }
-            }
+        // Update customer's running Naira totals and log spillover debt payment if they overpaid
+        if (customer) {
+            customer.totalPurchases = Number(customer.totalPurchases || 0) + total;
+            customer.totalPaid = Number(customer.totalPaid || 0) + paid;
+            customer.balanceOwed = previousDebt + creditAmount - debtRepayment;
+            await customer.save();
 
-            res.status(201).json({
-                message: creditAmount > 0
-                ? `Sale recorded! ₦${creditAmount.toLocaleString()} added to customer balance.`
-                : "Full sale recorded successfully",
-                transaction
-            });
-    }catch (err)  {
+            if (debtRepayment > 0) {
+                await Transaction.create({
+                    business: businessId,
+                    customer: customer._id,
+                    recordedBy: req.user._id,
+                    type: "payment",
+                    description: `Debt payment bundled with sale (${finalDescription})`,
+                    totalAmount: 0,
+                    amountPaid: debtRepayment,
+                    creditAmount: 0,
+                    paymentMethod: paymentMethod && paymentMethod !== "credit" ? paymentMethod : "cash"
+                });
+            }
+        }
+
+        let responseMessage = "Full sale recorded successfully";
+        if (creditAmount > 0) {
+            responseMessage = `Sale recorded! ₦${creditAmount.toLocaleString()} added to customer balance.`;
+        } else if (debtRepayment > 0) {
+            responseMessage = `Sale recorded! Extra ₦${debtRepayment.toLocaleString()} applied toward existing debt. Remaining balance: ₦${customer.balanceOwed.toLocaleString()}`;
+        }
+
+        res.status(201).json({
+            message: responseMessage,
+            transaction
+        });
+    } catch (err) {
         res.status(500).json({ message: "Error recording sale", error: err.message });
     }
 };
 
-//   Record A Custmer Debt Payment
+// 2. RECORD A CUSTOMER DEBT PAYMENT
 const recordPayment = async (req, res) => {
     try {
         const { businessId } = req.params;
         const { customerId, amountPaid, paymentMethod, description } = req.body;
 
-        const membership = await verifyBusinessAccess(req.user._id, businessId)
+        const membership = await verifyBusinessAccess(req.user._id, businessId);
         if (!membership) {
-            return res.status(403).json({message: "You do not have access to this business"});
+            return res.status(403).json({ message: "You do not have access to this business" });
         }
 
         const paid = Number(amountPaid);
         if (!customerId || !paid || paid <= 0) {
-            return res.status(400).json({message: "Customer and a valid payment amount are required"});
+            return res.status(400).json({ message: "Customer and a valid payment amount are required" });
         }
 
         const customer = await Customer.findOne({ _id: customerId, business: businessId });
         if (!customer) {
-            return res.status(404).json({message: "Customer not found in this business"});
+            return res.status(404).json({ message: "Customer not found in this business" });
         }
         if (paid > customer.balanceOwed) {
             return res.status(400).json({
@@ -121,7 +159,7 @@ const recordPayment = async (req, res) => {
             });
         }
 
-        //   Record the payment transaction
+        // Record the payment transaction
         const transaction = await Transaction.create({
             business: businessId,
             customer: customerId,
@@ -132,19 +170,19 @@ const recordPayment = async (req, res) => {
             amountPaid: paid,
             creditAmount: 0,
             paymentMethod: paymentMethod || "transfer"
-
         });
 
-        //Deduct the payment from the customer's owed balance
-        customer.totalPaid += paid;
-        customer.balanceOwed -=paid;
+        // Deduct the payment from the customer's owed balance
+        customer.totalPaid = Number(customer.totalPaid || 0) + paid;
+        customer.balanceOwed = Number(customer.balanceOwed || 0) - paid;
         await customer.save();
 
         res.status(201).json({
-            message: `Payment of ₦${paid.toLocaleString()} Recorded! Reamaining balance: ₦${customer.balanceOwed.toLocaleString()}`
+            message: `Payment of ₦${paid.toLocaleString()} recorded! Remaining balance: ₦${customer.balanceOwed.toLocaleString()}`,
+            transaction
         });
     } catch (err) {
-        res.status(500).json({message: "Error recording payment", error: err.message});
+        res.status(500).json({ message: "Error recording payment", error: err.message });
     }
 };
 
@@ -153,19 +191,18 @@ const getBusinessTransactions = async (req, res) => {
     try {
         const { businessId } = req.params;
 
-        const membership = await verifyBusinessAccess(req.user._id, businessId) ;
+        const membership = await verifyBusinessAccess(req.user._id, businessId);
         if (!membership) {
-            return res.status(403).json({ message: "You do not have access to this businessId"})
+            return res.status(403).json({ message: "You do not have access to this business" });
         }
 
         const transactions = await Transaction.find({ business: businessId })
-        .populate("customer", "fullName phone")
-        .populate("recordedBy", "fullName")
-        .sort({ createdAt: -1 });
+            .populate("customer", "fullName phone")
+            .populate("recordedBy", "fullName")
+            .sort({ createdAt: -1 });
 
         res.status(200).json({ transactions });
-
-    } catch(err) {
+    } catch (err) {
         res.status(500).json({ message: "Error fetching transactions", error: err.message });
     }
 };
