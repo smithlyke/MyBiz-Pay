@@ -135,7 +135,6 @@ const BusinessWorkSpace = () => {
     e.preventDefault();
     setErr("");
     setMessage("");
-    setRecordingSale(true);
 
     if (saleTotalNum <= 0 || salePaidNum < 0) {
       setErr("Please enter valid sale and payment amounts.");
@@ -258,6 +257,24 @@ const BusinessWorkSpace = () => {
     }
   }
 
+  const totalSalesRevenue = transactions
+  .filter((tx) => tx.type === "sale")
+  .reduce((sum, tx) => sum + (tx.totalAmount || 0), 0);
+
+  const totalCashCollected = transactions.reduce(
+    (sum, tx) => sum + (tx.amountPaid || 0),
+    0
+  );
+
+  const totalCustomerDebt = customers.reduce(
+    (sum, cust) => sum + (cust.balanceOwed || 0),
+    0
+  );
+
+  const lowStockCount = products.filter(
+    (prod) => prod.stockQuantity <= prod.lowStockThreshold
+  ).length;
+
   if (loading) {
     return <div className="min-h-screen flex items-center justify-center text-slate-500">Loading workSpace...</div>;
   }
@@ -292,6 +309,38 @@ const BusinessWorkSpace = () => {
             {err}
           </div>
         )}
+
+                {/* Live Naira Business Summary Cards */}
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+            <p className="text-xs font-medium uppercase text-slate-500">Total Sales</p>
+            <p className="text-2xl font-mono font-bold text-slate-800 mt-1">
+              ₦{totalSalesRevenue.toLocaleString()}
+            </p>
+          </div>
+
+          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+            <p className="text-xs font-medium uppercase text-slate-500">Cash / Bank Collected</p>
+            <p className="text-2xl font-mono font-bold text-emerald-600 mt-1">
+              ₦{totalCashCollected.toLocaleString()}
+            </p>
+          </div>
+
+          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+            <p className="text-xs font-medium uppercase text-slate-500">Customer Debt Owed</p>
+            <p className="text-2xl font-mono font-bold text-red-600 mt-1">
+              ₦{totalCustomerDebt.toLocaleString()}
+            </p>
+          </div>
+
+          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+            <p className="text-xs font-medium uppercase text-slate-500">Low-Stock Alerts</p>
+            <p className={`text-2xl font-mono font-bold mt-1 ${lowStockCount > 0 ? "text-amber-600" : "text-slate-800"}`}>
+              {lowStockCount} {lowStockCount === 1 ? "Item" : "Items"}
+            </p>
+          </div>
+        </section>
+
         {/* Section 1: Record Sale & Record Debt Repayment*/}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Record a Sale */}

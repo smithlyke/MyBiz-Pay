@@ -207,8 +207,34 @@ const getBusinessTransactions = async (req, res) => {
     }
 };
 
+
+const getMyShopTransactions = async (req, res) => {
+    try {
+        const { businessId } = req.params;
+
+        // Find this user's customer profile inside the selected business
+        const customerRecord = await Customer.findOne({
+            business: businessId,
+            linkedUser: req.user._id
+        });
+
+        if ( !customerRecord ) {
+            return res.status(404).json({ message: " You are not connected to this business" });
+        }
+
+        const transactions = await Transaction.find({
+            business: businessId,
+            customer: customerRecord._id
+        }).sort({ createdAt: -1});
+
+        res.status(200).json({ customer: customerRecord, transactions });
+    } catch (err) {
+        res.status(500).json({ message: "Error fetching your receipts", error: err.message });
+    }
+}
 module.exports = {
     recordSale,
     recordPayment,
-    getBusinessTransactions
+    getBusinessTransactions,
+    getMyShopTransactions
 };
