@@ -7,6 +7,7 @@ const rateLimit = require("express-rate-limit");
 
 const authRoutes = require("./routes/authRoutes");
 const businessRoutes = require("./routes/businessRoutes");
+const customerRoutes = require("./routes/customerRoutes");
 
 const app = express();
 
@@ -40,5 +41,6 @@ app.get("/api/health", (req, res) => {
 // Connect our route files to specific URL prefixes
 app.use("/api/auth", authRoutes);
 app.use("/api/businesses", businessRoutes);
+app.use("/api/customers", customerRoutes);
 
 module.exports = app;

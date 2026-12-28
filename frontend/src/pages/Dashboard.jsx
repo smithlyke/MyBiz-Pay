@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext"
 import api from "../api/axios"
+import { Link } from "react-router-dom"
 
 const Dashboard = () =>{
     //   To grab loggedIn user and logout function from AuthContext
     const { user, logout } = useAuth();
-
+     //first part: State For Shops You Own
     //   To hold the list of businesses this user belongs to
     const [memberships, setMemberships] = useState([]);
     const [loadingBusinesses, setLoadingBusinesses] = useState(true);
@@ -21,7 +22,14 @@ const Dashboard = () =>{
     const [message, setMessage] = useState("");
     const [err, setErr] = useState("");
 
-    //    To fetch all businesses belonging to the logged in user
+    //   Part 2: State For Shops You Buy From (Customer View)
+    const [connectedShops, setConnectedShops] = useState([]);
+    const [businessCode, setBusinessCode] = useState("");
+    const [connecting, setConnecting] = useState(false);
+    const [connectMsg, setConnectingMsg] = useState("")
+    const [connectErr, setConnectErr] = useState("");
+
+    //    To fetch all businesses belonging to the logged in user(Shops You Own)
     const fetchBusinesses = async () => {
         try {
             const res = await api.get("/businesses/my-businesses");
@@ -33,9 +41,21 @@ const Dashboard = () =>{
         }
     };
 
-    //     Run fetchBusinesses() once as soon as the Dashboard loads
+    //Fetch shops You Buy FRom
+    const fetchConnectedShops = async () => {
+        try {
+            const res = await api.get("/customers/my-shops");
+            setConnectedShops(res.data.connections);
+        }catch (err) {
+            console.error("Failed to load connected shops", err);
+        }
+    };
+
+
+    //     Run Both Fethces When Dashboard loads
     useEffect(() => {
         fetchBusinesses();
+        fetchConnectedShops();
     }, []);
 
     const handleChange = (e) => {
@@ -64,7 +84,25 @@ const Dashboard = () =>{
         }
     };
 
+    //  Connect To a Shop Using its PB-xxxxxx code
+    const handleConnectShop = async (e) => {
+        e.preventDefault();
+        setConnectErr("");
+        setConnectingMsg("");
+        setConnecting(true);
 
+        try{
+            const res = await api.post("/customers/connect", { businessCode });
+            setConnectingMsg(res.data.message);
+            setBusinessCode("");
+            fetchConnectedShops();
+        }catch (err) {
+            setConnectErr(err.response?.data.message || "Could not connect to business");
+        } finally {
+            setConnecting(false);
+        }
+    };
+        //    The Visual screen
 return (
     <div className="min-h-screen bg-slate-50">
         {/*Top Navigator Bar */}
@@ -97,9 +135,10 @@ return (
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {memberships.map((item) => (
-                            <div
+                            <Link
                             key={item._id}
-                            className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm"
+                            to={`/business/${item.business?._id}`}
+                            className="block bg-white p-5 rounded-xl border border-slate-200 shadow-sm"
                             >
                                 <div className="flex items-center justify-between mb-2">
                                     <h3 className="font-bold text-slate-800">{item.business?.name}</h3>
@@ -113,7 +152,7 @@ return (
                                 {item.business?.address && (
                                     <p className="text-xs text-slate-400 mt-1">{item.business.address}</p>
                                 )}
-                            </div>
+                            </Link>
                         ))}
                     </div>
                 )}
@@ -201,8 +240,69 @@ return (
                 </form>
             </section>
 
-        </main>
+       {/* Section 3: Connect to a Shop (Customer View) */}
+       <section className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-6">
+        <div>
+            <h2 className="text-lg font-bold text-slate-800 mb-1">Connet to a Shop(Customer View)</h2>
+            <p className="text-sm text-slate-500 mb-4">
+                Enter a Shop's Business ID(e.g. PB-123456) to track your purchases and Naira balance with them.
+            </p>
 
+            {connectMsg && (
+                <div className="bg-emerald-50 text-emerald-700 text-sm p-3 rounded-lg mb-4 border border-emerald-200">
+                    {connectMsg}
+                </div>
+            )}
+            {connectErr && (
+                <div className="bg-red-50 text-red-600 text-sm p-3 rounded-lg mb-4 border border-red-200">
+                    {connectErr}
+                </div>
+            )}
+
+            <form onSubmit={handleConnectShop} className="flex flex-col sm:flex-row gap-3">
+                <input
+                type="text"
+                value={businessCode}
+                onChange={(e) => setBusinessCode(e.target.value)}
+                placeholder="Enter Business ID (e.g PB-456456)"
+                required
+                className="flex-1 px-3 py-2 border border-slate-300 rounded-lg uppercase font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+                <button
+                type="submit"
+                disabled={connecting}
+                className="bg-slate-800 hover:bg-slate-900 text-white font-semibold px-6 py-2.5 rounded-lg transition disabled:opacity-50"
+                >
+                    {connecting ? "connecting..." : "Connect Shop"}
+                </button>
+            </form>
+        </div>
+        {connectedShops.length > 0 && (
+            <div className="pt-4 border-t border-slate-100">
+                <h3 className="text-sm font-bold text-slate-700 mb-3">Shops You Buy From</h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {connectedShops.map((conn) => (
+                        <div
+                        key={conn._id}
+                        className="p-4 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between"
+                        >
+                            <div>
+                                <h4 className="font-bold text-slate-800">{conn.business?.name}</h4>
+                                <span className="text-xs font-mono text-slate-500">{conn.business?.businessId}</span>
+                            </div>
+                            <div className="text-right">
+                                <p className="text-xs text-slate-500">Balace Owed</p>
+                                <p className="font-mono font-bold text-slate-800">
+                                    ₦{conn.balanceOwed.toLocaleString()}
+                                </p>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        )}
+       </section>
+        </main>
     </div>
 );
 };

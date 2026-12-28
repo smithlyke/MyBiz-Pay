@@ -3,7 +3,7 @@ import { AuthProvider, useAuth } from "./context/AuthContext";
 import Register from "./pages/Register";
 import LogIn from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
-// import { children, useState } from "react";
+import BusinessWorkspace from "./pages/BusinessWorkspace";
 
 // Security guard for frontend pages: redirects to /login if user isn't logged in
 const ProtectedRoutes =({ children }) => {
@@ -58,6 +58,14 @@ function App() {
     }
     
         />
+        <Route
+        path="/business/:businessId"
+        element={
+          <ProtectedRoutes>
+            <BusinessWorkspace />
+          </ProtectedRoutes>
+         }
+       />
        </Routes>
       </BrowserRouter>
     </AuthProvider>
