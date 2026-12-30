@@ -16,16 +16,30 @@ const app = express();
 app.set("trust proxy", 1);
 
 
+
+
 // Security headers
 app.use(helmet());
 
 // Allow our React frontend to send cookies and talk to this backend
+const allowedOrigins = [
+  "http://localhost:5173",
+  process.env.CLIENT_URL
+].filter(Boolean);
+
 app.use(
   cors({
-    origin: process.env.CLIENT_URL,
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin) || origin.endsWith(".vercel.app")) {
+        callback(null, true);
+      } else {
+        callback(new Error("Not allowed by CORS"));
+      }
+    },
     credentials: true
   })
 );
+
 
 // Limit repeated requests to prevent spam/abuse
 const limiter = rateLimit({
