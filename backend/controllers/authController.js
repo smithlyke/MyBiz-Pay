@@ -70,6 +70,7 @@ const register = async (req, res) =>{
         //Send back a success message and their basic profile (never the password!)
         res.status(201).json({
             message: "Account created successfully",
+            token,
             user: {
                 id: user._id,
                 fullName: user.fullName,
@@ -109,6 +110,7 @@ const login = async (req, res) => {
 
         res.status(200).json({
             message: "Logged in successfully",
+            token,
             user: {
                 id: user._id,
                 fullName: user.fullName,

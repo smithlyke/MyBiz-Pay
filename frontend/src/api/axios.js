@@ -5,12 +5,19 @@ const api = axios.create({
   withCredentials: true,
 });
 
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem("token");
+  if (token && token !== "undefined" && token !== "null") {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
 api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      // Optional: trigger logout cleanup or redirect if not already on login/register
-      console.warn("Session expired or unauthorized");
+      localStorage.removeItem("token");
     }
     return Promise.reject(error);
   }
