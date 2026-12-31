@@ -42,13 +42,16 @@ export const AuthProvider = ({ children }) => {
     //  function to log in an existing user and save them into state
     const login = async (formData) => {
         const res = await api.post("/auth/login", formData);
+        if (res.data?.token) {
+            localStorage.setItem("token", res.data.token);
+        }
         setUser(res.data.user);
         return res.data;
     };
 
-    if (res.data?.token) {
+    {/*if (res.data?.token) {
         localStorage.setItem("token", res.data.token);
-    }
+    }*/}
 
 
     //  function to log out and clear the user from state
