@@ -30,7 +30,7 @@ const PublicRoute = ({ children }) => {
 function App() {
   return(
     <AuthProvider>
-      <BrowserRouter>
+      <Router>
       <Routes>
         <Route path= "/" element={<Navigate to="/dashboard" />} />
         <Route
@@ -67,7 +67,7 @@ function App() {
          }
        />
        </Routes>
-      </BrowserRouter>
+      </Router>
     </AuthProvider>
 
   );
