@@ -1,4 +1,4 @@
-import { HashRouter as Router, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import Register from "./pages/Register";
 import LogIn from "./pages/Login";
@@ -30,7 +30,7 @@ const PublicRoute = ({ children }) => {
 function App() {
   return(
     <AuthProvider>
-      <Router>
+      <BrowserRouter>
       <Routes>
         <Route path= "/" element={<Navigate to="/dashboard" />} />
         <Route
@@ -67,7 +67,7 @@ function App() {
          }
        />
        </Routes>
-      </Router>
+      </BrowserRouter>
     </AuthProvider>
 
   );
